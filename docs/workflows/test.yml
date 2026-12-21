@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run scanner tests (stdlib only, nothing to install)
+        run: python3 -m unittest discover -s tests -v
+      - name: Smoke test the CLI on both fixtures
+        run: |
+          python3 scripts/ux_audit.py --help
+          python3 scripts/ux_audit.py tests/fixtures/good-site --fail-on low --output /tmp/ux-good
+          python3 scripts/ux_audit.py tests/fixtures/bad-site --output /tmp/ux-bad

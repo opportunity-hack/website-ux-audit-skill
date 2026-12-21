@@ -1,0 +1,1 @@
+{"name": "bad-site", "dependencies": {"next": "14.0.0", "react": "18.0.0", "@mui/material": "5.0.0", "notistack": "3.0.0"}}

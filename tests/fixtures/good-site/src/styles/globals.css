@@ -1,0 +1,15 @@
+:root {
+  --paper: #ffffff;
+  --ink: #16181d;
+  --muted: #444a54;
+  --line: #d8d2c4;
+}
+body { font-size: 17px; line-height: 1.65; }
+:focus-visible { outline: 3px solid #1b3a6b; outline-offset: 2px; }
+.btn { font-size: 15px; line-height: 1.2; padding: 13px 20px; min-height: 48px; cursor: pointer; }
+.chip { font-size: 14px; line-height: 1.2; padding: 10px 14px; min-height: 44px; }
+input { font-size: 16px; }
+.rise { animation: rise 0.4s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none; transition: none; }
+}
