@@ -63,6 +63,7 @@ PRINCIPLES = {
     "UX-META-01": "Titles, alt text, and share previews per key page",
     "UX-FLOW-01": "Critical path end to end, loop closed",
     "UX-STATE-01": "Visible state equals system state",
+    "UX-STATE-02": "Effects sync external systems, nothing else",
     "UX-MEASURE-01": "Measure honestly, or do not claim it",
 }
 
@@ -92,6 +93,7 @@ FIXES = {
     "UX-META-01": "Per-page title, description, and share metadata with absolute URLs; a default share image only as fallback. Test the actual preview.",
     "UX-FLOW-01": "Confirmation from the submitted record, server-side closed check, totals and timelines from one source.",
     "UX-STATE-01": "One source of truth, render from the confirmed record, reconcile visibly after failure.",
+    "UX-STATE-02": "Derive in render, handle interactions in handlers, fetch through the framework or a query cache, reset with key; keep effects for external sync with cleanup. Turn on the official react-hooks lint preset first.",
     "UX-MEASURE-01": "Gate trackers on consent, mask inputs, field data at the 75th percentile, pair every rate with value and a guardrail.",
 }
 
@@ -117,6 +119,7 @@ MANUAL_CHECKS = [
     ("UX-META-01", "Paste key URLs into the channels people actually use, or a preview debugger. Is the image the right one, uncropped at the edges, with this page title and description? Open several pages and read the tabs."),
     ("UX-FLOW-01", "Do the whole primary task on a real phone or 360px viewport on a slow network, including upload, payment, and confirmation. Are total, terms, and response or decision time stated before commitment? Then try the closed, full, and already-submitted paths: a closed thing must accept nothing. Code alone cannot pass this check; say so if you could not run it."),
     ("UX-STATE-01", "Select every optional thing, then read the cart or record, not the styling. Kill the network mid-submit, press Back, reload, rotate and resize mid-form. Does visible state still equal system state, with failed optimistic updates rolled back visibly?"),
+    ("UX-STATE-02", "React only, and only where users can feel it: read effects on key pages for derived state set in an effect (stale flash, a sort or filter silently discarded), interaction logic in an effect (toast or POST on remount), per-item fetching in list tiles, waterfalls, races when an in-page key changes, and a spinner on Back because nothing is cached. Check package.json first (React version, router, query library, compiler, lint preset); no Server Component advice for a Pages Router site. The scanner does not flag these: measured on a 519-effect codebase, 'effect only setStates' was 76% false positives as a bug claim and literal unprotected fetch missed most fetching behind helpers. Confirm with the network tab where possible, and check the file is reachable before reporting it."),
     ("UX-MEASURE-01", "Load signed out with consent declined and watch network requests: do trackers or replay fire anyway, and are form inputs masked? Ask what decision each metric changed. Field data at the 75th percentile judges performance; lab runs diagnose. No unsourced statistics in the report."),
 ]
 
@@ -434,6 +437,111 @@ def contrast_ratio(fg, bg):
     return (hi + 0.05) / (lo + 0.05)
 
 
+
+# --------------------------------------------------------------------------
+# React effects (UX-STATE-02): a balanced-paren reader, not a JS parser
+# --------------------------------------------------------------------------
+
+def _mask_noncode(text):
+    """Blank strings, comments, and template-literal text, keeping indexes
+    and newlines. Code inside ${...} stays. Regex literals are not masked,
+    so an effect containing a regex full of brackets can be misread; that
+    is one reason effect findings stay 'possible' or 'likely'."""
+    out = list(text)
+    def blank(i):
+        if out[i] != "\n":
+            out[i] = " "
+    i, n, template, expr = 0, len(text), False, []
+    while i < n:
+        ch, nxt = text[i], text[i + 1] if i + 1 < n else ""
+        if template:
+            if ch == "\\" and i + 1 < n:
+                blank(i); blank(i + 1); i += 2; continue
+            if ch == "`":
+                blank(i); template = False; i += 1; continue
+            if ch == "$" and nxt == "{":
+                blank(i); blank(i + 1); template = False; expr.append(0); i += 2; continue
+            blank(i); i += 1; continue
+        if ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                blank(i); i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            blank(i); blank(i + 1); i += 2
+            while i < n and not (text[i] == "*" and i + 1 < n and text[i + 1] == "/"):
+                blank(i); i += 1
+            if i < n:
+                blank(i); blank(min(i + 1, n - 1)); i += 2
+            continue
+        if ch in "\"'":
+            blank(i); i += 1
+            while i < n and text[i] != ch and text[i] != "\n":
+                if text[i] == "\\" and i + 1 < n:
+                    blank(i); blank(i + 1); i += 2
+                else:
+                    blank(i); i += 1
+            if i < n and text[i] == ch:
+                blank(i); i += 1
+            continue
+        if ch == "`":
+            blank(i); template = True; i += 1; continue
+        if expr and ch == "{":
+            expr[-1] += 1
+        elif expr and ch == "}":
+            if expr[-1] == 0:
+                expr.pop(); blank(i); template = True; i += 1; continue
+            expr[-1] -= 1
+        i += 1
+    return "".join(out)
+
+
+def _split_top(masked, start, end):
+    """(start, end) spans split on commas at bracket depth zero."""
+    spans, depth, last = [], 0, start
+    for i in range(start, end):
+        ch = masked[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            spans.append((last, i)); last = i + 1
+    spans.append((last, end))
+    return [(a, b) for a, b in spans if masked[a:b].strip()]
+
+
+def iter_effects(text):
+    """Yield (hook, index, callback_masked, deps_masked_or_None).
+
+    Balanced parentheses over masked text, so strings, comments, and
+    template literals do not end a call early. No AST, no scope, no
+    following a call into a helper in another file. Checks built on this
+    must be ones that survive that blindness.
+    """
+    if "useEffect" not in text and "useLayoutEffect" not in text:
+        return
+    masked = _mask_noncode(text)
+    for m in re.finditer(r"\b(useEffect|useLayoutEffect)\s*\(", masked):
+        open_at = masked.index("(", m.start())
+        depth, i = 0, open_at
+        while i < len(masked) and i - open_at < 30000:
+            if masked[i] == "(":
+                depth += 1
+            elif masked[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        if depth != 0:
+            continue
+        args = _split_top(masked, open_at + 1, i)
+        if not args:
+            continue
+        callback = masked[args[0][0]:args[0][1]]
+        deps = masked[args[1][0]:args[1][1]] if len(args) > 1 else None
+        yield m.group(1), m.start(), callback, deps
+
+
 # --------------------------------------------------------------------------
 # The scanner
 # --------------------------------------------------------------------------
@@ -471,6 +579,7 @@ class Scanner:
             self.check_code_patterns(src)
         self.check_contrast_tokens()
         self.check_metadata()
+        self.check_effects()
         self.check_images()
         self.findings.sort(key=lambda f: (-SEVERITY_RANK[f.severity],
                                           -CONFIDENCE_RANK[f.confidence],
@@ -1027,6 +1136,116 @@ class Scanner:
                      evidence=(f"{len(flagged)} page file(s), for example "
                                + ", ".join(s.rel for s in flagged[:6])),
                      why="Cart, admin, and private pages should stay out of indexes. The lead is the public funnel page hiding in this list; read the list, do not just count it.")
+
+
+    # -- React effects (UX-STATE-02) --------------------------------------
+    # Deliberately narrow. Effect count is not a finding, and neither is
+    # "effect only setStates" or "fetch with no abort": measured against a
+    # hand classification of 519 effects in a real Next.js site, the first
+    # was 76% false positives as a bug claim (most hits were form buffers
+    # or fetching behind helpers) and the second had 26% recall with about
+    # 38% false positives, because fetching hides behind load() and API
+    # helpers a regex cannot follow. Fetch-inside-map by co-occurrence was
+    # about 90% false. Those live in the manual checklist. What ships here
+    # is deterministic or measured low-noise: the official linter missing,
+    # a rotating credential in deps (7% false positives before excluding
+    # ref syncs, which this does), duplicate endpoint templates, and
+    # guards that are wrong by construction.
+    def check_effects(self):
+        js = [s for s in self.sources if s.ext in (".js", ".jsx", ".ts", ".tsx", ".mjs")]
+        effects = [(src, e) for src in js for e in iter_effects(src.text)]
+        if not effects:
+            return
+        # refreshToken is deliberately absent: in client code it is as
+        # often a reload-trigger counter prop as a credential.
+        token_re = re.compile(r"^(?:\w+\.)?(accessToken|idToken|authToken|sessionToken|access_token)$")
+        subscriptions = (
+            (r"\baddEventListener\s*\(", r"\bremoveEventListener\s*\(", "adds an event listener"),
+            (r"\bsetInterval\s*\(", r"\bclearInterval\s*\(", "starts an interval"),
+            (r"\bnew\s+(IntersectionObserver|ResizeObserver|MutationObserver)\b", r"\.disconnect\s*\(", "creates an observer"),
+            (r"\bnew\s+(WebSocket|EventSource)\b", r"\.close\s*\(", "opens a socket or event source"),
+        )
+        for src, (hook, index, body, deps) in effects:
+            if re.match(r"\s*async\b", body):
+                self.add("UX-STATE-02", "Async effect callback",
+                         "medium", "likely", src=src, index=index, cap=3,
+                         why="An async callback returns a promise, so React never sees a cleanup function and races or leaks have nowhere to be cancelled. Define an async function inside and call it, or move the work to a query cache or handler.")
+            if deps is None:
+                self.add("UX-STATE-02", "Effect with no dependency array",
+                         "medium", "likely", src=src, index=index, cap=3,
+                         why="This runs after every render. Occasionally deliberate, usually a refetch, a flicker, or a loop waiting for the state it sets. Name what it syncs with, or delete it and derive the value.")
+            else:
+                inner = deps.strip()
+                if inner.startswith("[") and inner.endswith("]"):
+                    items = [deps[a:b].strip() for a, b in _split_top(deps, deps.index("[") + 1, deps.rindex("]"))]
+                    rotating = [i for i in items if token_re.match(i)]
+                    # tokenRef.current = accessToken is the fix, not the bug.
+                    without_ref = re.sub(r"[\w.]+\.current\s*=[^;]+;?", "", body)
+                    ref_sync = ".current" in body and set(
+                        re.findall(r"\b(\w+)\s*\(", without_ref)) <= {"function"}
+                    if rotating and not ref_sync:
+                        self.add("UX-STATE-02", "Rotating credential in an effect dependency array",
+                                 "medium", "likely", src=src, index=index, cap=3,
+                                 evidence=f"deps include {', '.join(rotating)}",
+                                 why="Auth providers mint fresh tokens on tab refocus and refresh. Keyed on the token value, this effect refetches, flashes a spinner, remounts children, or races a stale run that paints the wrong state. Depend on token presence (a boolean) or the user id, and read the current token from a ref. A run-once guard inside would be a false positive; check.")
+            for token, inverse, label in subscriptions:
+                if re.search(token, body) and not re.search(inverse, body):
+                    self.add("UX-STATE-02", f"Effect {label} with no cleanup seen",
+                             "medium", "possible", src=src, index=index, cap=3,
+                             why="Without the exact inverse in cleanup, navigation stacks duplicate handlers: double toasts, double requests, state updates for a page the user left. Cleanup returned from a helper this scan cannot follow would be a false positive.")
+
+        # The official linter catches the common classes deterministically.
+        # Its absence outranks any single effect below it.
+        hooks_lint = {"eslint-plugin-react-hooks", "eslint-config-next",
+                      "eslint-config-react-app", "eslint-config-airbnb"}
+        plugin_missing = "react" in self.deps and not (hooks_lint & set(self.deps))
+        if plugin_missing:
+            self.add("UX-STATE-02", "React effects with no react-hooks linter in package.json",
+                     "medium", "likely", file="package.json", line=1,
+                     evidence=(f"{len(effects)} effect call(s) in "
+                               f"{len({s.rel for s, _ in effects})} file(s); no eslint-plugin-react-hooks "
+                               "or config that bundles it (next, react-app, airbnb)"),
+                     why="Dependency arrays are unchecked, so stale closures and derived state in effects ship silently. The official recommended preset (exhaustive-deps, rules-of-hooks, and in current versions set-state-in-effect, usable without React Compiler) in CI is usually the highest-value fix, ahead of refactoring effects or banning them. A monorepo root or shared config outside this package.json would be a false positive; check where lint actually runs, and whether the preset is enabled, not just installed.")
+
+        disables = [(src, m.start()) for src in js for m in re.finditer(
+            r"eslint-disable[^\n]*exhaustive-deps", src.text)]
+        if disables:
+            self.add("UX-STATE-02", "exhaustive-deps disables to inventory, not bugs",
+                     "low", "possible", src=disables[0][0], index=disables[0][1],
+                     evidence=(f"{len(disables)} disable comment(s) in "
+                               f"{len({s.rel for s, _ in disables})} file(s)"
+                               + ("; the plugin is not in package.json, so they may be inert" if plugin_missing else "")),
+                     why="Measured on a real codebase, deliberate and commented omissions were the norm and none was a proven bug, so this is an inventory: read each once for a stale closure (an id or token the effect reads but never re-runs for), keep the ones with a stated reason.")
+
+        # Same GET endpoint template from 3+ files. Co-rendering is unknown
+        # statically, so this stays low/possible and capped: the question
+        # it raises is whether siblings request it at once with no cache.
+        endpoints = defaultdict(list)
+        for src in js:
+            if re.search(r"(^|/)pages/api/", src.rel):
+                continue
+            for m in re.finditer(r"\b(?:fetch|axios\.get)\s*\(\s*([`\"'])((?:\\.|(?!\1).)*?)\1",
+                                 src.text, re.S):
+                if re.search(r"method\s*:\s*[\"'](POST|PUT|PATCH|DELETE)",
+                             src.text[m.end():m.end() + 350], re.I):
+                    continue
+                url = m.group(2)
+                for _ in range(3):
+                    url = re.sub(r"\$\{[^{}]*\}", "{}", url)
+                url = re.sub(r"^\{\}", "", url.strip())
+                if (url.startswith("/") or url.startswith("http")) and len(url) > 3:
+                    endpoints[url].append((src, m.start()))
+        shared = sorted(((u, h) for u, h in endpoints.items()
+                         if len({s.rel for s, _ in h}) >= 3),
+                        key=lambda kv: (-len({s.rel for s, _ in kv[1]}), kv[0]))
+        for url, hits in shared[:10]:
+            files = sorted({s.rel for s, _ in hits})
+            self.add("UX-STATE-02", "Same endpoint fetched from 3+ files",
+                     "low", "possible", src=hits[0][0], index=hits[0][1],
+                     evidence=(f"{snippet(url, 90)} in {len(files)} file(s): "
+                               + ", ".join(files[:5])
+                               + (f"; {len(shared)} such endpoint(s) in total, top 10 shown" if len(shared) > 10 else "")),
+                     why="If two of these mount together, the user pays for duplicate requests and Back shows a spinner again, because raw fetch has no shared cache or dedupe. If they never co-render, this is only a sign the data has no home. Check co-rendering and the network tab; the fix is server data passed down or one query-cache key, not deleting effects. Server-side fetches in the same files are not distinguished here.")
 
     def check_images(self):
         limit = self.config.get("large_image_kb", DEFAULT_LARGE_IMAGE_KB) * 1024

@@ -2,9 +2,9 @@
 
 Audit a website codebase for the usability and accessibility problems that actually cost people time or work, then fix them in small verified chunks. Built for coding agents and humans. No vendor lock-in.
 
-It looks for lost form drafts, errors rendered where nobody is looking, buttons too small to tap, invisible keyboard focus, faint text used for real content, login walls in front of forms, outages shown as "nothing here", silent admin failures, filter state that dies on Back, pages that shift under your finger, heroes that never say what the thing is, cards with no cost or date, broken share previews, closed forms still taking submissions, selected add-ons that never arrive, and measurement that tracks first and asks later.
+It looks for lost form drafts, errors rendered where nobody is looking, buttons too small to tap, invisible keyboard focus, faint text used for real content, login walls in front of forms, outages shown as "nothing here", silent admin failures, filter state that dies on Back, pages that shift under your finger, heroes that never say what the thing is, cards with no cost or date, broken share previews, closed forms still taking submissions, selected add-ons that never arrive, React effects that flash stale data or refetch what a cache should hold, and measurement that tracks first and asks later.
 
-25 checks with stable IDs, grounded in primary sources: WCAG 2.2, Apple Human Interface Guidelines, Material Design, Nielsen Norman Group heuristics, web.dev, MDN, and the Open Graph protocol. Thresholds say which level they belong to. Example: WCAG AA target size is 24x24 CSS px (SC 2.5.8, with exceptions), 44x44 is AAA (SC 2.5.5) and Apple HIG default, Material asks 48dp. This repo will not tell you 44px is an AA requirement, because it is not.
+26 checks with stable IDs, grounded in primary sources: WCAG 2.2, Apple Human Interface Guidelines, Material Design, Nielsen Norman Group heuristics, web.dev, MDN, the Open Graph protocol, and React's own documentation. Thresholds say which level they belong to. Example: WCAG AA target size is 24x24 CSS px (SC 2.5.8, with exceptions), 44x44 is AAA (SC 2.5.5) and Apple HIG default, Material asks 48dp. This repo will not tell you 44px is an AA requirement, because it is not.
 
 ## Quick start
 
@@ -70,15 +70,15 @@ Top fix: drafts and inline errors first. People are losing work they were told w
 ## What is in here
 
 - `SKILL.md` - the agent workflow and the rules that do not bend
-- `references/principles.md` - 25 checks: rule, why, primary source, detection, fix, false positives, severity
+- `references/principles.md` - 26 checks: rule, why, primary source, detection, fix, false positives, severity
 - `references/anti-patterns.md` - dark patterns and polish traps, never recommendations
-- `references/fixes/` - playbooks: draft persistence, inline form errors, focus and target tokens, error and empty states, URL filter state, route progress and loading
+- `references/fixes/` - playbooks: draft persistence, inline form errors, focus and target tokens, error and empty states, URL filter state, route progress and loading, you might not need an effect
 - `templates/` - audit report and PR description
 - `scripts/`, `tests/` - static scanner and its tests
 
 ## Coverage
 
-Forms and drafts, actions and target size, focus, contrast, labels and motion, loading, error and empty states, toasts and undo, wayfinding, search and filters, mobile data, performance, typography, content clarity and trust, titles and share previews, the critical path and its confirmation, visible state versus system state, and honest measurement. Plus a manual and runtime checklist in `SKILL.md`, because code reading alone cannot prove a phone checkout works.
+Forms and drafts, actions and target size, focus, contrast, labels and motion, loading, error and empty states, toasts and undo, wayfinding, search and filters, mobile data, performance, typography, content clarity and trust, titles and share previews, the critical path and its confirmation, visible state versus system state, React effects judged by user-visible harm rather than count, and honest measurement. Plus a manual and runtime checklist in `SKILL.md`, because code reading alone cannot prove a phone checkout works.
 
 ## Safety model
 
