@@ -31,7 +31,8 @@ reduced-motion check, missing route-change feedback in the app shell,
 swallowed fetch failures, toast calls with no provider mounted, native
 confirm dialogs, nav without current-page state, whole-query substring
 search, listing state missing from the URL, scroll-only tables, large
-images, tiny type, and page metadata (UX-META-01).
+images, tiny type, page metadata (UX-META-01), and the React effect
+leads whose precision survives regex (UX-STATE-02, below).
 
 Metadata, without the framework flood: Next.js route files (pages router
 and app-router `page.*`) and, when no framework owns routing, standalone
@@ -47,14 +48,30 @@ set, since cart and admin pages usually mean it. Alt text stays under
 UX-A11Y-03, so it is never double-counted. The actual share preview is a
 manual check; source cannot show what a chat app crops.
 
+Effects, narrowly on purpose. A balanced-parenthesis reader over masked
+source (no AST, no following calls into helpers) reports: React effects
+with no eslint-plugin-react-hooks or bundled config in package.json, a
+rotating credential (accessToken and friends, ref syncs excluded) in a
+dependency array, async callbacks, missing dependency arrays,
+subscriptions with no cleanup seen, the same GET endpoint template
+fetched from 3+ files (low, possible, top 10), and exhaustive-deps
+disables as one low inventory lead. Measured against a hand
+classification of 519 effects in a real Next.js site, the tempting
+checks were rejected: "effect only setStates" was 76% false positives as
+a bug claim, literal unprotected fetch caught 26% of unprotected
+fetching at about 38% false positives, fetch-inside-map by co-occurrence
+about 90% false, and disables as bugs 91 to 100% false. Derived state,
+races, waterfalls, and per-item fetching are manual checks in every
+report. Effect count is never a finding.
+
 Not covered, listed as manual checks in every report instead: login walls
 (UX-FORM-04), content and deciding facts (UX-CONTENT-01), trust pages and
 honest proof (UX-CONTENT-02), share previews (UX-META-01), the critical
 path end to end (UX-FLOW-01), visible state versus system state
 (UX-STATE-01), consent and honest measurement (UX-MEASURE-01), one
 primary action, empty-state truth at runtime, undo, sticky actions,
-prefill, real latency, CLS, LCP. 25 principle IDs in total: 19 scannable,
-6 manual-only.
+prefill, real latency, CLS, LCP, and the effect harm only reading can
+see. 26 principle IDs in total: 20 scannable, 6 manual-only.
 
 Stack detection reads `package.json` and file extensions: Next.js, React,
 Nuxt, Vue, SvelteKit, Svelte, Angular, Astro, plain HTML/CSS, plus common
@@ -82,7 +99,8 @@ python3 -m unittest discover -s tests -v
 The contract: `tests/fixtures/bad-site` triggers every principle a static
 scan can see (metadata included: missing title, duplicate title, relative
 `og:image`, `noindex`), manual-only principles never appear as findings,
-a global head downgrades to one aggregate lead, and
+a global head downgrades to one aggregate lead, correct effects (ref
+sync, cleanup, token presence) stay silent, and
 `tests/fixtures/good-site`, which fixes exactly those things, stays
 silent. If a new check breaks the good fixture, the check is probably
 wrong, not the fixture.

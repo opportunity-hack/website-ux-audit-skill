@@ -30,7 +30,7 @@ EXPECTED_BAD = {
     "UX-FORM-01", "UX-FORM-02", "UX-FORM-03", "UX-ACT-01", "UX-ACT-02",
     "UX-A11Y-01", "UX-A11Y-02", "UX-A11Y-03", "UX-A11Y-04", "UX-FEED-01",
     "UX-FEED-02", "UX-FEED-03", "UX-FEED-04", "UX-NAV-01", "UX-SEARCH-01",
-    "UX-MOB-01", "UX-PERF-01", "UX-TYPE-01", "UX-META-01",
+    "UX-MOB-01", "UX-PERF-01", "UX-TYPE-01", "UX-META-01", "UX-STATE-02",
 }
 
 MANUAL_ONLY = {
@@ -78,6 +78,28 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(btn and "37px" in btn[0]["evidence"], btn)
 
 
+class EffectParserTests(unittest.TestCase):
+    def test_strings_comments_and_templates_do_not_end_a_call(self):
+        text = ("useEffect(() => { fetch(`x/${a({b: 1})}`); // ) , ]\n"
+                "  const s = \")\"; }, [accessToken, id]);\n"
+                "useLayoutEffect(() => { measure(); });")
+        effects = list(ux_audit.iter_effects(text))
+        self.assertEqual(len(effects), 2)
+        self.assertEqual(effects[0][0], "useEffect")
+        self.assertIn("accessToken", effects[0][3])
+        self.assertIsNone(effects[1][3])  # no dependency array
+
+    def test_bundled_lint_config_counts_as_installed(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "package.json").write_text(json.dumps(
+            {"dependencies": {"next": "14.0.0", "react": "18.0.0"},
+             "devDependencies": {"eslint-config-next": "14.0.0"}}))
+        (tmp / "a.js").write_text("useEffect(() => { document.title = 'x'; }, []);\n")
+        titles = {f["title"] for f in ux_audit.scan(tmp)["findings"]}
+        self.assertNotIn("React effects with no react-hooks linter in package.json", titles)
+
+
 class FixtureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -99,7 +121,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(MANUAL_ONLY - manual, set())
         # The share-preview test is manual even though META has static checks.
         self.assertIn("UX-META-01", manual)
-        self.assertEqual(len(ux_audit.PRINCIPLES), 25)
+        self.assertEqual(len(ux_audit.PRINCIPLES), 26)
 
     def test_meta_findings_on_bad_fixture(self):
         titles = [f["title"] for f in self.bad["findings"] if f["principle"] == "UX-META-01"]
@@ -107,6 +129,33 @@ class FixtureTests(unittest.TestCase):
         self.assertIn("Same literal title on multiple pages", titles)
         self.assertIn("Relative og:image URL", titles)
         self.assertTrue(any("noindex" in t for t in titles), titles)
+
+    def test_effect_findings_on_bad_fixture(self):
+        hits = [f for f in self.bad["findings"] if f["principle"] == "UX-STATE-02"]
+        titles = {f["title"] for f in hits}
+        self.assertEqual(titles, {
+            "React effects with no react-hooks linter in package.json",
+            "Rotating credential in an effect dependency array",
+            "Async effect callback",
+            "Effect with no dependency array",
+            "Effect adds an event listener with no cleanup seen",
+            "Same endpoint fetched from 3+ files",
+            "exhaustive-deps disables to inventory, not bugs",
+        })
+        # Noise we measured and rejected stays out of the scanner.
+        self.assertFalse([t for t in titles if "setState" in t or "abort" in t.lower()])
+        # Disables and duplicate endpoints are leads, never bugs.
+        for f in hits:
+            if "inventory" in f["title"] or "Same endpoint" in f["title"]:
+                self.assertEqual((f["severity"], f["confidence"]), ("low", "possible"))
+        # The manual half (derived state, races, waterfalls) is in the report.
+        self.assertIn("UX-STATE-02", {m["principle"] for m in self.bad["manual_checks"]})
+
+    def test_good_effects_are_quiet(self):
+        # Ref sync of a token, listener with cleanup, presence boolean,
+        # plugin installed: none of it is a finding. Effect count neither.
+        self.assertFalse([f for f in self.good["findings"]
+                          if f["principle"] == "UX-STATE-02"])
 
     def test_good_site_is_quiet(self):
         self.assertEqual(self.good["findings"], [])

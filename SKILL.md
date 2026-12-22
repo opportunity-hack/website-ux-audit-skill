@@ -1,9 +1,9 @@
 ---
 name: website-ux-audit
-description: "Audit a website codebase for usability and accessibility problems that cost real users time or work: lost form drafts, errors people cannot find, small touch targets, invisible focus, low contrast, login walls, silent failures, unshareable filter state, vague pages that hide cost or audience, broken share previews, critical paths with no confirmation, state that lies, dishonest measurement, and slow or shifting pages. Use when asked to audit, review, or improve website UX, usability, accessibility, forms, or conversion friction, or to turn UX findings into small verified fixes. Read-only audit first; code changes only with explicit authorization."
+description: "Audit a website codebase for usability and accessibility problems that cost real users time or work: lost form drafts, errors people cannot find, small touch targets, invisible focus, low contrast, login walls, silent failures, unshareable filter state, vague pages that hide cost or audience, broken share previews, critical paths with no confirmation, state that lies, React effects that flicker, race, or refetch what a cache should hold, dishonest measurement, and slow or shifting pages. Use when asked to audit, review, or improve website UX, usability, accessibility, forms, or conversion friction, or to turn UX findings into small verified fixes. Read-only audit first; code changes only with explicit authorization."
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Website UX Audit
@@ -49,7 +49,8 @@ Treat scanner output as leads, per rule 2. Then read code by principle area:
 - Navigation and search: `UX-NAV-01`, `UX-SEARCH-01`.
 - Mobile, performance, type: `UX-MOB-01`, `UX-PERF-01`, `UX-TYPE-01`.
 - Content and trust: `UX-CONTENT-01`, `UX-CONTENT-02`. Plain hero, deciding facts on cards, help at the doubt point, findable policy pages, honest dated proof.
-- Metadata, flow, state, measurement: `UX-META-01`, `UX-FLOW-01`, `UX-STATE-01`, `UX-MEASURE-01`.
+- Metadata, flow, state, measurement: `UX-META-01`, `UX-FLOW-01`, `UX-STATE-01`, `UX-STATE-02`, `UX-MEASURE-01`.
+- React effects (`UX-STATE-02`): check `package.json` first (React version, router, query library, compiler, lint preset), then read effects on key pages for user-visible harm only. Do not count `useEffect` calls, do not recommend banning them, and give no Server Component advice to a Pages Router site. The scanner covers the deterministic leads (no hooks linter, rotating credential in deps, duplicate endpoints, missing cleanup); derived state, races, waterfalls, and per-item fetching are yours to read, because regex precision there was measured and it is bad.
 
 ### Manual and runtime checklist
 
@@ -63,6 +64,7 @@ Static reading cannot settle these. Run what the environment allows, and list th
 - Paste key URLs where people share them and check the preview; open several pages and read the tabs.
 - Decline consent and watch what still loads. Block the API and load every key page: error must not read as empty.
 - Submit an empty long form from the bottom; paste a one-time code; use autofill.
+- React apps: network tab on the busiest listing and dashboard (duplicate requests, one request per tile, waterfalls). Press Back and watch for a spinner where a cache should be. Refocus the tab and watch for a refetch flash. Switch an in-page selector fast on a throttled network; the older response must not win. Sort a table, then change a filter: is the sort still there? Submit, then reload: no second POST or toast.
 
 Check shared tokens and theme files before counting call sites. One small button token is one finding with many victims, not 200 findings.
 
@@ -132,4 +134,5 @@ Use `templates/pr-description.md` for fixes. Always include:
 - Adding animation to frequent actions. Frequent actions should be instant.
 - Reporting a proposal, a draft, or a scanner hit as a shipped fact.
 - Calling 1200x630 an Open Graph standard. The protocol sets no size; it is a platform recommendation. See `UX-META-01`.
+- Recommending a `useEffect` ban, a `useMountEffect` wrapper, `setTimeout 0`, or a router migration as a UX fix. See `UX-STATE-02`: lint preset first, harm named per finding, legitimate external sync left alone.
 - Giving legal or compliance advice, quoting unsourced conversion statistics, or judging performance from one lab run.

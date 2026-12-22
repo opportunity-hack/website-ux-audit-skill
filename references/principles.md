@@ -1,6 +1,6 @@
 # Principles
 
-25 checks with stable IDs. The scanner, reports, and fix playbooks all use these IDs. Thresholds were checked against primary sources on Dec 21, 2026.
+26 checks with stable IDs. The scanner, reports, and fix playbooks all use these IDs. Thresholds were checked against primary sources on Dec 21, 2026.
 
 Primary sources used throughout:
 
@@ -16,6 +16,9 @@ Primary sources used throughout:
 - The Open Graph protocol: https://ogp.me/
 - Meta for Developers, Images in Link Shares: https://developers.facebook.com/documentation/sharing/webmasters/images
 - web.dev, Web Vitals field measurement best practices: https://web.dev/articles/vitals-field-measurement-best-practices
+- React, You Might Not Need an Effect: https://react.dev/learn/you-might-not-need-an-effect
+- React, Synchronizing with Effects: https://react.dev/learn/synchronizing-with-effects
+- React, eslint-plugin-react-hooks: https://react.dev/reference/eslint-plugin-react-hooks
 
 Severity defaults below are starting points. A finding on the main funnel outranks the same finding in a rarely used admin screen.
 
@@ -289,6 +292,18 @@ Severity defaults below are starting points. A finding on the main funnel outran
 - **Fix:** one source of truth, render from the confirmed record, reconcile after failure, name what was prefilled.
 - **False positives:** purely visual preferences with no system effect, if they do not imply one.
 - **Severity:** Critical when money, consent, or a submission is misstated. High otherwise.
+
+## UX-STATE-02: Effects sync external systems, nothing else
+
+- **Rule:** React only, and only where a user can feel it. Do not count `useEffect` calls and do not recommend banning them. Flag an effect when you can name the harm: derived state set in an effect (a stale frame, a flicker, a sort or filter silently discarded when another effect re-runs), interaction logic in an effect (a toast or POST that fires on reload or remount, because by effect time you know state changed, not what caused it), effect chains in front of the network, hand-rolled fetching with no shared cache (sibling components requesting the same resource, one request per list item, waterfalls, a spinner on Back, a slower earlier response painting over a newer one), a rotating credential or unstable object in the dependency array, a subscription with no cleanup. Ask the docs' test: should this run because the component was displayed, or because the user did something? Display is an effect candidate, interaction is a handler, neither is probably derived. Replacement order: derive in render, event handler, framework data or a query cache, `key` reset, `useSyncExternalStore`, then an effect with exact-inverse cleanup.
+- **Why:** An effect runs after paint, so state computed in one costs a second render with the wrong value committed first, and two sources of truth can desync for good. Server state outlives any component; keeping it per component means no dedupe, no cache, and races re-implemented per file. Nielsen heuristics 1 (visibility of system status) and 5 (error prevention), plus LCP and CLS when content pops in tile by tile.
+- **Source:** React, You Might Not Need an Effect and Synchronizing with Effects (above); eslint-plugin-react-hooks (above). The official recommended lint preset now catches the common classes deterministically (`exhaustive-deps`, `rules-of-hooks`, and in current versions `set-state-in-effect`, usable without adopting React Compiler), so turning it on in CI is usually the highest-value recommendation, ahead of refactoring every effect. A ban only works where someone owns a framework layer that supplies the replacements; without that it pushes worse hacks (see the playbook do-nots).
+- **Check the stack first:** `package.json` before any advice: React version, router, query library, React Compiler, lint preset actually installed and enabled. No Server Component, `use()`, or server action advice for a Pages Router site; there the levers are server data the page already fetched, passed down, a query cache or one shared hook with dedupe, derive in render, `key`. `useEffectEvent` needs React 19.2+. Note whether Strict Mode is on before calling a development double-invoke a production bug, and check the file is reachable before reporting it: dead code with ugly effects is not a user finding.
+- **Detect, static:** scanner leads only where precision holds: no react-hooks linter, a rotating credential in deps, async callbacks, missing dependency arrays, subscriptions with no cleanup, the same endpoint template fetched from 3+ files, `exhaustive-deps` disables as an inventory. Measured against a hand classification of 519 effects in a real Next.js site, "effect only setStates" was 76% false positives as a bug claim and literal unprotected fetch caught 26% of unprotected fetching at about 38% false positives, because fetching hides behind helpers. Derived state, races, waterfalls, and per-item fetching are read by a human, on key pages first.
+- **Detect, runtime/manual:** network tab on the busiest listing and dashboard: duplicate requests, one request per tile, requests that start only after a parent resolves. Press Back and watch for a spinner. Refocus the tab and watch for a refetch flash. Switch an in-page selector fast on a throttled network and check the older response cannot win. Sort a table, then change a filter: is the sort still there?
+- **Fix:** `references/fixes/you-might-not-need-an-effect.md`. Smallest first: lint preset, derive the value, move the POST into the handler, pass down data the server already had, one cache key per resource, `key` for a plain reset, presence instead of a token value.
+- **False positives:** legitimate external sync with correct cleanup, which is often most of a codebase: maps, charts, payment widgets, sockets, observers, listeners, timers, focus, storage, display analytics, debounced autosave, a ref sync (`tokenRef.current = accessToken` is the fix, not the bug). Form buffers with a dirty guard, where a `key` remount would lose in-progress edits on poll. Intentional server-data-plus-refetch that works around a stale backend cache, usually documented in the file. `useLayoutEffect` measuring before paint to prevent the flicker you just reported. A fetch effect in a project with no framework data path and no query library, done with abort or ignore cleanup: correct beats fashionable. Libraries use effects internally; a query cache is effects written by people who tested the races, which is a good trade, not purity.
+- **Severity:** by harm, not by pattern. High: wrong data painted (a race, a stale closure, a token rotation flashing "not registered"), a duplicate submit, a leak that stacks handlers, a public catalog that renders empty then pops in per item. Medium: duplicate or per-item requests on a key page, a spinner on Back, no hooks linter at all. Low: an extra render with no visible flash, analytics sprawl, maintainability only. Say "no visible harm" when that is the truth.
 
 ## UX-MEASURE-01: Measure honestly, or do not claim it
 
